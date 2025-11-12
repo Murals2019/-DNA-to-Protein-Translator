@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced DNA to Protein Translator (Multi-ORF)</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Set Inter font family -->
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .codon-row:hover {
+            background-color: #f0f9ff; /* Blue-50 on hover */
+        }
+        .protein-item:nth-child(odd) {
+            background-color: #f7f7f7;
+        }
+        .protein-box {
+            border-left: 5px solid #3b82f6; /* Blue-500 */
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 sm:p-8">
+
+    <div id="app" class="max-w-7xl mx-auto">
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-extrabold text-blue-800">DNA &rarr; Protein Advanced Translator (Multi-ORF)</h1>
+            <p class="text-gray-600 mt-2">The application finds all sequential Open Reading Frames (ORFs) and translates them, showing the full chain including the STOP codon.</p>
+        </header>
+
+        <!-- Input Section -->
+        <div class="bg-white p-6 rounded-xl shadow-lg border border-gray-200 mb-8">
+            <label for="dna-input" class="block text-lg font-medium text-gray-700 mb-2 flex items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                </svg>
+                DNA Coding Strand (5' to 3')
+            </label>
+            <textarea id="dna-input" rows="4" class="w-full p-4 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm tracking-wider uppercase font-mono"
+                placeholder="Enter a long sequence with multiple genes, e.g., ATG...TAA...ATG...TGA" oninput="translateDNA()"></textarea>
+            <p id="error-message" class="mt-2 text-red-600 font-medium hidden">Invalid characters detected. Only A, T, C, G are allowed.</p>
+        </div>
+
+        <!-- Output Section - mRNA -->
+        <div class="bg-white p-6 rounded-xl shadow-lg border border-gray-200 mb-8">
+            <h2 class="text-2xl font-bold text-gray-800 flex items-center mb-4">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2 text-green-500" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM6.6 8.5L8 9.9l4.4-4.4a.5.5 0 01.7.7l-5 5a.5.5 0 01-.7 0l-1.4-1.4a.5.5 0 11.7-.7z" clip-rule="evenodd" />
+                </svg>
+                1. Full mRNA Sequence Map
+            </h2>
+            <div id="mrna-output" class="p-3 bg-gray-100 rounded-md text-gray-800 font-mono text-sm tracking-widest break-all min-h-[40px]">
+                <span class="text-gray-400">mRNA sequence will appear here (5' to 3'), with color coding for ORFs.</span>
+            </div>
+            <p id="details-summary" class="mt-4 text-sm font-semibold text-gray-700"></p>
+        </div>
+
+
+        <!-- Output Section - Proteins -->
+        <div class="bg-white p-6 rounded-xl shadow-lg border border-gray-200 mb-10">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4 flex items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2 text-purple-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                2. Translated Protein Sequences
+            </h2>
+            <div id="protein-list-container">
+                <p class="text-gray-500">Translated proteins will be listed here after finding the first AUG.</p>
+            </div>
+        </div>
+
+
+        <!-- Genetic Code Table -->
+        <div class="bg-white p-6 rounded-xl shadow-lg border border-gray-200">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">Genetic Code Reference</h2>
+            <div id="codon-table" class="overflow-x-auto">
+                <!-- Codon table will be generated here by JavaScript -->
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // --- CORE GENETIC CODE DATA (Comprehensive Map) ---
+        const AMINO_ACID_MAP = {
+            // Codon: { one: 'One-Letter', three: 'Three-Letter', full: 'Full Name', isStart: boolean, isStop: boolean }
+            "UUU": { one: 'F', three: 'Phe', full: 'Phenylalanine' }, "UUC": { one: 'F', three: 'Phe', full: 'Phenylalanine' },
+            "UUA": { one: 'L', three: 'Leu', full: 'Leucine' }, "UUG": { one: 'L', three: 'Leu', full: 'Leucine' },
+            "CUU": { one: 'L', three: 'Leu', full: 'Leucine' }, "CUC": { one: 'L', three: 'Leu', full: 'Leucine' }, "CUA": { one: 'L', three: 'Leu', full: 'Leucine' }, "CUG": { one: 'L', three: 'Leu', full: 'Leucine' },
+            "AUU": { one: 'I', three: 'Ile', full: 'Isoleucine' }, "AUC": { one: 'I', three: 'Ile', full: 'Isoleucine' }, "AUA": { one: 'I', three: 'Ile', full: 'Isoleucine' },
+            "AUG": { one: 'M', three: 'Met', full: 'Methionine', isStart: true },
+            "GUU": { one: 'V', three: 'Val', full: 'Valine' }, "GUC": { one: 'V', three: 'Val', full: 'Valine' }, "GUA": { one: 'V', three: 'Val', full: 'Valine' }, "GUG": { one: 'V', three: 'Val', full: 'Valine' },
+            "UCU": { one: 'S', three: 'Ser', full: 'Serine' }, "UCC": { one: 'S', three: 'Ser', full: 'Serine' }, "UCA": { one: 'S', three: 'Ser', full: 'Serine' }, "UCG": { one: 'S', three: 'Ser', full: 'Serine' }, "AGU": { one: 'S', three: 'Ser', full: 'Serine' }, "AGC": { one: 'S', three: 'Ser', full: 'Serine' },
+            "CCU": { one: 'P', three: 'Pro', full: 'Proline' }, "CCC": { one: 'P', three: 'Pro', full: 'Proline' }, "CCA": { one: 'P', three: 'Pro', full: 'Proline' }, "CCG": { one: 'P', three: 'Pro', full: 'Proline' },
+            "ACU": { one: 'T', three: 'Thr', full: 'Threonine' }, "ACC": { one: 'T', three: 'Thr', full: 'Threonine' }, "ACA": { one: 'T', three: 'Thr', full: 'Threonine' }, "ACG": { one: 'T', three: 'Thr', full: 'Threonine' },
+            "GCU": { one: 'A', three: 'Ala', full: 'Alanine' }, "GCC": { one: 'A', three: 'Ala', full: 'Alanine' }, "GCA": { one: 'A', three: 'Ala', full: 'Alanine' }, "GCG": { one: 'A', three: 'Ala', full: 'Alanine' },
+            "UAU": { one: 'Y', three: 'Tyr', full: 'Tyrosine' }, "UAC": { one: 'Y', three: 'Tyr', full: 'Tyrosine' },
+            "UAA": { one: 'STOP', three: 'Stop', full: 'Stop Codon', isStop: true }, "UAG": { one: 'STOP', three: 'Stop', full: 'Stop Codon', isStop: true }, "UGA": { one: 'STOP', three: 'Stop', full: 'Stop Codon', isStop: true },
+            "CAU": { one: 'H', three: 'His', full: 'Histidine' }, "CAC": { one: 'H', three: 'His', full: 'Histidine' },
+            "CAA": { one: 'Q', three: 'Gln', full: 'Glutamine' }, "CAG": { one: 'Q', three: 'Gln', full: 'Glutamine' },
+            "AAU": { one: 'N', three: 'Asn', full: 'Asparagine' }, "AAC": { one: 'N', three: 'Asn', full: 'Asparagine' },
+            "AAA": { one: 'K', three: 'Lys', full: 'Lysine' }, "AAG": { one: 'K', three: 'Lys', full: 'Lysine' },
+            "GAU": { one: 'D', three: 'Asp', full: 'Aspartic Acid' }, "GAC": { one: 'D', three: 'Asp', full: 'Aspartic Acid' },
+            "GAA": { one: 'E', three: 'Glu', full: 'Glutamic Acid' }, "GAG": { one: 'E', three: 'Glu', full: 'Glutamic Acid' },
+            "UGU": { one: 'C', three: 'Cys', full: 'Cysteine' }, "UGC": { one: 'C', three: 'Cys', full: 'Cysteine' },
+            "UGG": { one: 'W', three: 'Trp', full: 'Tryptophan' },
+            "CGU": { one: 'R', three: 'Arg', full: 'Arginine' }, "CGC": { one: 'R', three: 'Arg', full: 'Arginine' }, "CGA": { one: 'R', three: 'Arg', full: 'Arginine' }, "CGG": { one: 'R', three: 'Arg', full: 'Arginine' }, "AGA": { one: 'R', three: 'Arg', full: 'Arginine' }, "AGG": { one: 'R', three: 'Arg', full: 'Arginine' },
+            "GGU": { one: 'G', three: 'Gly', full: 'Glycine' }, "GGC": { one: 'G', three: 'Gly', full: 'Glycine' }, "GGA": { one: 'G', three: 'Gly', full: 'Glycine' }, "GGG": { one: 'G', three: 'Gly', full: 'Glycine' },
+        };
+
+
+        // --- UTILITY FUNCTIONS ---
+
+        // 1. Transcription: DNA Coding Strand (T) to mRNA (U)
+        function transcribe(dna) {
+            return dna.toUpperCase().replace(/T/g, 'U');
+        }
+
+        // 2. Translation: mRNA to Protein (Multi-ORF in Frame 1)
+        function translate(mrna) {
+            let proteinResults = [];
+            let currentProteinChain = [];
+            let state = 'SCANNING'; // SCANNING for AUG, TRANSLATING after AUG is found
+            let proteinStartBaseIndex = 0; // The base index where the current ORF started
+            let proteinCounter = 0;
+
+            for (let i = 0; i < mrna.length; i += 3) {
+                const currentCodon = mrna.substring(i, i + 3);
+
+                if (currentCodon.length < 3) {
+                    // Reached the end of the sequence
+                    break;
+                }
+
+                const aminoAcid = AMINO_ACID_MAP[currentCodon];
+
+                if (state === 'SCANNING') {
+                    if (currentCodon === 'AUG') {
+                        // START FOUND. Begin translation.
+                        state = 'TRANSLATING';
+                        proteinStartBaseIndex = i;
+                        proteinCounter++;
+
+                        // Add the Methionine (START)
+                        currentProteinChain.push({
+                            index: 1,
+                            codon: currentCodon,
+                            ...aminoAcid
+                        });
+                    }
+                    // If not AUG, stay in SCANNING (Non-coding/UTR region)
+                } else if (state === 'TRANSLATING') {
+                    if (aminoAcid && aminoAcid.isStop) {
+                        // STOP FOUND. Terminate current protein.
+                        currentProteinChain.push({
+                            index: currentProteinChain.length + 1,
+                            codon: currentCodon,
+                            ...aminoAcid
+                        });
+
+                        // Save the completed protein
+                        proteinResults.push({
+                            id: proteinCounter,
+                            chain: currentProteinChain,
+                            startCodonIndex: proteinStartBaseIndex,
+                            endCodonIndex: i + 2,
+                            endType: 'STOP',
+                            mrnaSegment: mrna.substring(proteinStartBaseIndex, i + 3)
+                        });
+
+                        // Reset for next potential protein
+                        currentProteinChain = [];
+                        state = 'SCANNING';
+                        // The loop naturally increments `i` by 3, so next iteration starts after the stop codon.
+                    } else if (aminoAcid) {
+                        // Regular amino acid
+                        currentProteinChain.push({
+                            index: currentProteinChain.length + 1,
+                            codon: currentCodon,
+                            ...aminoAcid
+                        });
+                    } else {
+                        // Invalid codon (N-containing bases or other error)
+                        currentProteinChain.push({ 
+                            index: currentProteinChain.length + 1, 
+                            codon: currentCodon, 
+                            one: 'X', 
+                            three: 'UNK', 
+                            full: 'Unknown/Invalid Codon (Error)' 
+                        });
+
+                        // Save the error-terminated protein
+                        proteinResults.push({
+                            id: proteinCounter,
+                            chain: currentProteinChain,
+                            startCodonIndex: proteinStartBaseIndex,
+                            endCodonIndex: i + 2,
+                            endType: 'ERROR',
+                            mrnaSegment: mrna.substring(proteinStartBaseIndex, i + 3)
+                        });
+
+                        // Reset to scanning after the error
+                        currentProteinChain = [];
+                        state = 'SCANNING';
+                    }
+                }
+            }
+
+            // Check if translation ended without a valid STOP codon (RUN-ON)
+            if (state === 'TRANSLATING') {
+                proteinResults.push({
+                    id: proteinCounter,
+                    chain: currentProteinChain,
+                    startCodonIndex: proteinStartBaseIndex,
+                    endCodonIndex: mrna.length - 1,
+                    endType: 'RUN-ON',
+                    mrnaSegment: mrna.substring(proteinStartBaseIndex)
+                });
+            }
+
+            return proteinResults;
+        }
+
+        // --- UI GENERATION FUNCTIONS ---
+
+        function generateMrnaHtml(mrna, proteinResults) {
+            let html = '';
+            let currentBaseIndex = 0;
+            let currentProteinIndex = 0;
+            const segmentColor = ['bg-blue-200', 'bg-purple-200', 'bg-indigo-200', 'bg-pink-200'];
+
+            while (currentBaseIndex < mrna.length) {
+                const nextProtein = proteinResults[currentProteinIndex];
+
+                if (nextProtein && currentBaseIndex < nextProtein.startCodonIndex) {
+                    // Non-coding (UTR or Intergenic) region before the next start codon
+                    const nonCodingSegment = mrna.substring(currentBaseIndex, nextProtein.startCodonIndex);
+                    html += `<span class="text-gray-500">${nonCodingSegment.split('').join(' ')} </span>`;
+                    currentBaseIndex = nextProtein.startCodonIndex;
+                } else if (nextProtein && currentBaseIndex === nextProtein.startCodonIndex) {
+                    // Coding region
+                    const segmentEnd = nextProtein.endCodonIndex + 1;
+                    const codingSegment = mrna.substring(currentBaseIndex, segmentEnd);
+                    const color = segmentColor[currentProteinIndex % segmentColor.length];
+
+                    // Segment the coding sequence into codons for display
+                    let codonHtml = '';
+                    for (let i = 0; i < codingSegment.length; i += 3) {
+                        const codon = codingSegment.substring(i, i + 3);
+                        
+                        let codonHighlight = '';
+                        if (i === 0) {
+                            codonHighlight = 'bg-green-500 text-white'; // Start
+                        } else if (i === codingSegment.length - 3) {
+                            // Stop or Run-on end
+                            codonHighlight = (nextProtein.endType === 'STOP') ? 'bg-red-500 text-white' : 'bg-yellow-500 text-white'; 
+                        } else {
+                            codonHighlight = color;
+                        }
+
+                        codonHtml += `<span class="${codonHighlight} px-1 rounded-sm">${codon}</span> `;
+                    }
+
+                    html += codonHtml;
+                    currentBaseIndex = segmentEnd;
+                    currentProteinIndex++;
+                } else {
+                    // Remaining non-coding bases after the last found protein
+                    const remaining = mrna.substring(currentBaseIndex);
+                    html += `<span class="text-gray-500">${remaining.split('').join(' ')}</span>`;
+                    currentBaseIndex = mrna.length;
+                }
+            }
+
+            return html.trim();
+        }
+
+        function generateProteinListHtml(proteinResults) {
+            if (proteinResults.length === 0) {
+                return '<p class="text-red-500 font-semibold">No Open Reading Frame (ORF) starting with AUG was found in the primary frame.</p>';
+            }
+
+            let containerHtml = '';
+
+            proteinResults.forEach(protein => {
+                const proteinIndex = protein.id;
+                const proteinChain = protein.chain;
+                
+                // New: Includes [STOP] marker in the sequence string
+                const oneLetterSequence = proteinChain.map(aa => aa.one === 'STOP' ? '[STOP]' : aa.one).join('');
+                
+                // New: Length includes all residues (Start + Amino Acids + Stop)
+                const proteinLength = proteinChain.length;
+                const finalCodon = proteinChain[proteinChain.length - 1].codon;
+
+                let summaryClass = 'text-green-600';
+                let summaryText = `Protein terminated successfully with a STOP codon (${finalCodon}). The sequence includes the START and STOP codons, totaling ${proteinLength} residues.`;
+                if (protein.endType === 'RUN-ON') {
+                    summaryClass = 'text-red-600';
+                    summaryText = 'Translation ended prematurely at the sequence end (Run-on protein). No STOP codon found.';
+                } else if (protein.endType === 'ERROR') {
+                    summaryClass = 'text-yellow-600';
+                    summaryText = `Translation halted due to an invalid codon (${finalCodon}).`;
+                }
+
+                let listHtml = '<ul class="divide-y divide-gray-200 text-sm font-mono">';
+                proteinChain.forEach(aa => {
+                    const isStart = aa.isStart ? '<span class="ml-2 px-2 py-0.5 text-xs font-semibold bg-green-500 text-white rounded-full">START</span>' : '';
+                    const isStop = aa.isStop ? '<span class="ml-2 px-2 py-0.5 text-xs font-semibold bg-red-500 text-white rounded-full">STOP</span>' : '';
+                    const colorClass = aa.isStop ? 'text-red-600 font-bold' : (aa.isStart ? 'text-green-600 font-bold' : 'text-gray-800');
+                    const oneLetterDisplay = aa.one === 'STOP' ? '[STOP]' : aa.one; // Display [STOP] in list
+
+                    listHtml += `<li class="protein-item p-3 sm:flex justify-between items-center">
+                                <div class="sm:w-1/3">
+                                    <span class="text-lg font-bold mr-2 text-blue-600">${aa.index}.</span>
+                                    <span class="font-mono text-sm uppercase bg-gray-200 px-1 rounded">${aa.codon}</span>
+                                </div>
+                                <div class="sm:w-2/3 mt-2 sm:mt-0">
+                                    <span class="text-xl mr-3 font-extrabold ${colorClass}">${oneLetterDisplay}</span>
+                                    <span class="text-base font-semibold mr-3 text-gray-700">(${aa.three})</span>
+                                    <span class="text-base ${colorClass}">${aa.full}</span>
+                                    ${isStart}
+                                    ${isStop}
+                                </div>
+                             </li>`;
+                });
+                listHtml += '</ul>';
+
+                containerHtml += `
+                    <div class="protein-box bg-gray-50 p-4 rounded-xl shadow-inner mb-6">
+                        <h3 class="text-xl font-bold text-blue-700 mb-2">Protein ${proteinIndex}</h3>
+                        <p class="text-lg font-bold tracking-widest mb-3 ${protein.endType === 'STOP' ? 'text-gray-900' : 'text-red-700'}">${oneLetterSequence}</p>
+                        <p class="text-sm font-medium mb-4 ${summaryClass}">
+                            <strong class="text-gray-800">Total Residues (Including START/STOP):</strong> ${proteinLength}
+                            <span class="block mt-1">${summaryText}</span>
+                        </p>
+                        ${listHtml}
+                    </div>
+                `;
+            });
+
+            return containerHtml;
+        }
+
+
+        // --- MAIN APPLICATION LOGIC ---
+
+        function translateDNA() {
+            const dnaInput = document.getElementById('dna-input');
+            const dna = dnaInput.value.toUpperCase().replace(/\s/g, '');
+            const mrnaOutput = document.getElementById('mrna-output');
+            const proteinListContainer = document.getElementById('protein-list-container');
+            const detailsSummary = document.getElementById('details-summary');
+            const errorMessage = document.getElementById('error-message');
+
+            // Reset outputs
+            mrnaOutput.innerHTML = '<span class="text-gray-400">mRNA sequence will appear here (5\' to 3\'), with color coding for ORFs.</span>';
+            proteinListContainer.innerHTML = '<p class="text-gray-500">Translated proteins will be listed here after finding the first AUG.</p>';
+            detailsSummary.innerHTML = '';
+            errorMessage.classList.add('hidden');
+
+            if (!dna) {
+                return;
+            }
+
+            // Input Validation: Check for invalid characters
+            if (/[^ATCG]/i.test(dna)) {
+                errorMessage.classList.remove('hidden');
+                return;
+            }
+
+            // 1. Transcription (DNA to mRNA)
+            const mrna = transcribe(dna);
+
+            // 2. Translation (mRNA to Protein)
+            const proteinResults = translate(mrna);
+
+            // Update UI
+            mrnaOutput.innerHTML = generateMrnaHtml(mrna, proteinResults);
+            proteinListContainer.innerHTML = generateProteinListHtml(proteinResults);
+            detailsSummary.innerHTML = `Found <span class="text-blue-600 font-bold">${proteinResults.length}</span> potential protein sequence(s) in the primary reading frame.`;
+        }
+
+        // --- CODON TABLE GENERATION (Existing logic remains) ---
+        function generateCodonTable() {
+            const tableDiv = document.getElementById('codon-table');
+            const groups = { 'U': {}, 'C': {}, 'A': {}, 'G': {} };
+
+            for (const codon in AMINO_ACID_MAP) {
+                const aa = AMINO_ACID_MAP[codon];
+                const first = codon[0];
+                const second = codon[1];
+                const third = codon[2];
+
+                if (!groups[first][second]) groups[first][second] = {};
+                groups[first][second][third] = aa;
+            }
+
+            const bases = ['U', 'C', 'A', 'G'];
+
+            let html = '<table class="w-full text-center border-collapse table-auto">';
+            html += '<thead class="bg-gray-100 text-gray-700 uppercase text-xs">';
+            html += '<tr><th class="py-2 border-r border-gray-300">1st Base</th><th colspan="4" class="py-2 border-r border-gray-300">2nd Base</th><th class="py-2">3rd Base</th></tr>';
+            html += '<tr><th class="py-2 border-r border-gray-300"></th>';
+            bases.forEach(b => html += `<th class="py-2 border-r border-gray-300 font-mono text-base">${b}</th>`);
+            html += '<th class="py-2"></th></tr>';
+            html += '</thead>';
+            html += '<tbody>';
+
+            const getAminoAcidClass = (aa) => {
+                if (aa.isStart) return 'bg-green-100 font-bold text-green-700';
+                if (aa.isStop) return 'bg-red-100 font-bold text-red-700';
+                return 'bg-blue-50 text-gray-800';
+            };
+
+            bases.forEach(firstBase => {
+                bases.forEach((secondBase, idx) => {
+                    html += `<tr class="codon-row ${idx === 0 ? '' : 'border-t border-gray-200'}">`;
+
+                    html += idx === 0 ? `<td rowspan="4" class="py-2 px-2 border-r border-gray-300 font-mono text-2xl font-extrabold text-blue-600">${firstBase}</td>` : '';
+
+                    bases.forEach(thirdBase => {
+                        const codon = firstBase + secondBase + thirdBase;
+                        const aminoAcid = groups[firstBase][secondBase][thirdBase];
+                        const aaClass = getAminoAcidClass(aminoAcid);
+
+                        html += `<td class="py-2 px-1 border-r border-gray-200 text-xs sm:text-sm">
+                                    <div class="p-1 rounded ${aaClass} inline-block min-w-[100px] shadow-sm">
+                                        <div class="font-mono text-xs text-gray-500">${codon}</div>
+                                        <div class="font-semibold text-base">${aminoAcid.one} (${aminoAcid.three})</div>
+                                        <div class="text-xs text-gray-600">${aminoAcid.full}</div>
+                                    </div>
+                                </td>`;
+                    });
+
+                    html += `<td class="py-2 text-gray-500 text-xs font-mono">
+                                ${bases[0]}<br>${bases[1]}<br>${bases[2]}<br>${bases[3]}
+                            </td>`;
+
+                    html += '</tr>';
+                });
+            });
+
+            html += '</tbody></table>';
+            tableDiv.innerHTML = html;
+        }
+
+        // Initialize the table and add a default example on load
+        window.onload = function() {
+            generateCodonTable();
+            // Default example with two potential ORFs:
+            // ORF 1 (Met..Stop): ATG GCT GAT TAA | Intergenic: TAC CAG | ORF 2 (Met..Run-on): ATG CCG GTA GGG CTA GCA GCA TCT
+            const exampleDNA = "AAATGC GCTGAT TAA TACCAG ATGCCG GTAGGG CTAGCA GCATCT";
+            document.getElementById('dna-input').value = exampleDNA.replace(/\s/g, '');
+            translateDNA();
+        };
+
+    </script>
+</body>
+</html>
